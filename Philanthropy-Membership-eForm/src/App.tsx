@@ -270,6 +270,7 @@ function App() {
     savedRequest?.Return &&
     savedRequest.RequesterEmail.trim().toLowerCase() === requesterEmail.trim().toLowerCase(),
   )
+  const canEditMembershipDescription = !savedRequest || isReturnedRequester
   const organizationSuggestions =
     isNewOrganization && newOrganization.trim().length >= 3 && (!savedRequest || isReturnedRequester)
       ? organizations
@@ -288,6 +289,30 @@ function App() {
   const requestAccessFailed = Boolean(requestId && loadedRequestId === requestId && requestAccessError)
   const isWorkflowLoading = Boolean(savedRequest && loadedWorkflowRequestId !== requestId)
   const isPageLoading = isSubmitting || !contextLoaded || !organizationsLoaded || isRequestLoading || isWorkflowLoading
+
+  useEffect(() => {
+    if (!requestNotFound) return
+
+    let active = true
+    const redirectToNotFound = async () => {
+      const result = await NavigationService.getAll({
+        filter: "Title eq 'HR'",
+        top: 1,
+        select: ['Title', 'NavURL'],
+      })
+      if (!active || !result.success) return
+
+      const destination = result.data[0]?.NavURL
+      if (destination) {
+        window.location.replace(`${destination}&targetscreen=notfound`)
+      }
+    }
+
+    void redirectToNotFound()
+    return () => {
+      active = false
+    }
+  }, [requestNotFound])
 
   useEffect(() => {
     let active = true
@@ -518,7 +543,7 @@ function App() {
         setAmount(Number(request.Amount).toFixed(2))
         setStartDate(formatUsDate(request.StartDate))
         setEndDate(formatUsDate(request.EndDate))
-        setMembershipDescription(organization?.Description ?? '')
+        setMembershipDescription(request.Description ?? '')
       } catch (error) {
         if (active) {
           setRequestAccessError(`Access to this request could not be verified: ${describeError(error, 'The data source is unavailable.')}`)
@@ -655,7 +680,7 @@ function App() {
             Amount: Number(amount),
             StartDate: parseUsDate(startDate),
             EndDate: parseUsDate(endDate),
-            Description: description.trim() || undefined,
+            Description: membershipDescription.trim() || undefined,
             Return: false,
             UpdateAt: resubmissionTimestamp,
             UpdatedBy: requester,
@@ -754,7 +779,7 @@ function App() {
           if (emailErrors.length) {
             throw new Error(`The request was resubmitted, but email delivery failed for ${emailErrors.join('; ')}.`)
           }
-          setSavedRequest({ ...savedRequest, MembershipOrganizationId: resubmissionOrganizationId, Amount: Number(amount), StartDate: parseUsDate(startDate), EndDate: parseUsDate(endDate), Description: description.trim() || undefined, Return: false })
+          setSavedRequest({ ...savedRequest, MembershipOrganizationId: resubmissionOrganizationId, Amount: Number(amount), StartDate: parseUsDate(startDate), EndDate: parseUsDate(endDate), Description: membershipDescription.trim() || undefined, Return: false })
           setWorkflowLogs((currentLogs) => [...currentLogs, workflowResult.data])
           return
         }
@@ -969,7 +994,7 @@ function App() {
         ApproverApproval: false,
         StartDate: parseUsDate(startDate),
         EndDate: parseUsDate(endDate),
-        Description: description.trim() || undefined,
+        Description: membershipDescription.trim() || undefined,
         CreatedAt: requestTimestamp,
         CreatedBy: requester,
         UpdateAt: requestTimestamp,
@@ -1135,16 +1160,7 @@ function App() {
   }
 
   if (requestNotFound) {
-    return (
-      <main className="not-found-backdrop">
-        <section className="form-panel not-found-panel" role="dialog" aria-modal="true" aria-labelledby="not-found-heading">
-          <h1 id="not-found-heading">404 - Request Not Found</h1>
-          <p>The requested form does not exist or has been deleted.</p>
-          <a href="#" onClick={(event) => { event.preventDefault(); void handleClose() }}>Home</a>
-          {homeNavigationError && <p className="page-error" role="alert">{homeNavigationError}</p>}
-        </section>
-      </main>
-    )
+    return null
   }
 
   if (requestAccessFailed) {
@@ -1405,11 +1421,12 @@ function App() {
           <label className="visually-hidden" htmlFor="membership-description">
             Membership value and impact
           </label>
-          <input
+          <textarea
             id="membership-description"
-            type="text"
+            rows={3}
+            style={{ resize: 'none' }}
             value={membershipDescription}
-            disabled={!isNewOrganization}
+            disabled={!canEditMembershipDescription}
             onChange={(event) => setMembershipDescription(event.target.value)}
           />
         </section>
