@@ -6,6 +6,10 @@
 - Philanthropy Membership eForm is a Power Apps Code App that allows users to submit membership applications for a philanthropic organization.
 - The application is built using React and TypeScript, with SQL Server as the backend database. 
 
+- The membership value/impact field is a fixed-height, non-resizable 3-line textarea.
+- Membership value/impact is stored in and loaded from the `Description` column of `PhilanthropyMembershipOrgRequest`.
+- Missing requests and existing requests the signed-in user is not authorized to view redirect to the HR `NavURL` with `&targetscreen=notfound`.
+
 - Make only the specific changes requested.
 - Inspect only relevant files; do not scan the entire project unnecessarily.
 - Preserve existing functionality, architecture, naming, and styling.
