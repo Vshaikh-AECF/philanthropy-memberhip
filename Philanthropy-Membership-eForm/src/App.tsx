@@ -27,21 +27,6 @@ type FieldErrors = Partial<Record<FieldName, string>>
 const describeError = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback
 
-const getApplicationVersion = async () => {
-  if (!import.meta.env.DEV) return __APP_VERSION__
-
-  const response = await fetch('/package.json', { cache: 'no-store' })
-  if (!response.ok) {
-    throw new Error(`The package version could not be loaded (HTTP ${response.status}).`)
-  }
-
-  const packageManifest = await response.json() as { version?: unknown }
-  if (typeof packageManifest.version !== 'string' || !packageManifest.version) {
-    throw new Error('The package manifest does not contain a valid version.')
-  }
-  return packageManifest.version
-}
-
 const parseUsDate = (value: string) => {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value)
   if (!match) return ''
@@ -232,6 +217,8 @@ const getRequestTableCodeId = async () => {
 function App() {
   const [organizations, setOrganizations] = useState<MembershipOrganization[]>([])
   const [databaseVersion, setDatabaseVersion] = useState<string | null>(null)
+  const [startupVersionStatus, setStartupVersionStatus] = useState<'checking' | 'opening' | 'ready' | 'update-required' | 'error'>('checking')
+  const [startupVersionMessage, setStartupVersionMessage] = useState('')
   const [requester, setRequester] = useState('')
   const [signedInFullName, setSignedInFullName] = useState('')
   const [requesterEmail, setRequesterEmail] = useState('')
@@ -316,62 +303,127 @@ function App() {
 
   useEffect(() => {
     let active = true
-    let checking = false
-    const reloadGuardKey = 'philanthropy-app-version-reload'
+    const refreshParameter = 'refresh'
+    const updateRequiredMessage = 'There is an updated version of this app is found, click the Refresh button above to load the latest app version.'
 
-    const checkVersion = async () => {
-      if (checking) return
-      checking = true
-
+    const checkStartupVersion = async () => {
       try {
-        const applicationVersion = await getApplicationVersion()
+        const embeddedVersion = __APP_VERSION__.trim()
+        if (!embeddedVersion) {
+          throw new Error('The embedded application version is unavailable.')
+        }
+
         const result = await AppVersionHistoryService.getAll({
           filter: "AppName eq 'philanthropy'",
           top: 1,
-          select: ['Version'],
+          orderBy: ['UpdatedOn desc'],
+          select: ['Version', 'UpdatedOn'],
         })
         if (!active) return
         if (!result.success) {
-          console.error('The application version could not be loaded:', result.error)
-          return
+          throw new Error(`The database application version could not be loaded: ${result.error?.message ?? 'The data source returned an error.'}`)
         }
 
         const databaseVersion = result.data[0]?.Version?.trim()
         if (!databaseVersion) {
-          console.error('No application version was found for AppName "philanthropy".')
-          return
+          throw new Error('No application version was found for AppName "philanthropy".')
         }
 
         setDatabaseVersion(databaseVersion)
-        if (databaseVersion === applicationVersion) {
-          sessionStorage.removeItem(reloadGuardKey)
+        console.info('[App version check]', { embeddedVersion, databaseVersion })
+
+        if (embeddedVersion === databaseVersion) {
+          setStartupVersionStatus('ready')
           return
         }
 
-        const reloadGuardValue = `${applicationVersion}:${databaseVersion}`
-        if (sessionStorage.getItem(reloadGuardKey) === reloadGuardValue) return
-        sessionStorage.setItem(reloadGuardKey, reloadGuardValue)
-
-        const refreshUrl = new URL(window.location.href)
-        refreshUrl.searchParams.set('_appVersionRefresh', String(Date.now()))
-        window.location.replace(refreshUrl.href)
-      } catch (error) {
-        if (active) {
-          console.error('The application version check could not be completed:', error)
+        const currentUrl = new URL(window.location.href)
+        if (currentUrl.searchParams.has(refreshParameter)) {
+          setStartupVersionMessage(updateRequiredMessage)
+          setStartupVersionStatus('update-required')
+          return
         }
-      } finally {
-        checking = false
+        if (!currentUrl.searchParams.get('requestid')) {
+          currentUrl.searchParams.delete('requestid')
+          const context = await getContext()
+          const contextRequestId = context.app.queryParams.requestid
+          if (contextRequestId) {
+            currentUrl.searchParams.set('requestid', contextRequestId)
+          }
+        }
+
+        const navigationResult = await NavigationService.getAll({
+          filter: "Title eq 'PhilanthropyMembership'",
+          top: 1,
+          select: ['Title', 'NavURL'],
+        })
+        if (!navigationResult.success) {
+          throw new Error(`The updated application link could not be loaded: ${navigationResult.error?.message ?? 'The Navigation data source returned an error.'}`)
+        }
+        const destination = navigationResult.data.find(
+          (navigation) => navigation.Title === 'PhilanthropyMembership',
+        )?.NavURL
+        if (!destination) {
+          throw new Error('No NavURL was found for the PhilanthropyMembership navigation entry.')
+        }
+
+        const targetUrl = new URL(destination, currentUrl)
+        for (const key of new Set(currentUrl.searchParams.keys())) {
+          const values = currentUrl.searchParams.getAll(key)
+          targetUrl.searchParams.delete(key)
+          values.forEach((value) => targetUrl.searchParams.append(key, value))
+        }
+        const now = new Date()
+        const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`
+        targetUrl.searchParams.set(refreshParameter, timestamp)
+
+        console.warn('[App version check] Version mismatch; opening the application in a new tab.', {
+          embeddedVersion,
+          databaseVersion,
+        })
+        let newTab: Window | null
+        try {
+          newTab = window.open(targetUrl.href, '_blank')
+        } catch (error) {
+          console.error('[App version check] Opening the updated app tab was blocked or failed:', error)
+          setStartupVersionMessage(updateRequiredMessage)
+          setStartupVersionStatus('update-required')
+          return
+        }
+        if (!newTab) {
+          setStartupVersionMessage(updateRequiredMessage)
+          setStartupVersionStatus('update-required')
+          return
+        }
+
+        try {
+          newTab.focus()
+        } catch (error) {
+          console.warn('[App version check] The new app tab could not be focused:', error)
+        }
+        setStartupVersionStatus('opening')
+        try {
+          window.close()
+        } catch (error) {
+          console.warn('[App version check] The current app tab could not be closed:', error)
+        }
+        if (!window.closed) {
+          setStartupVersionMessage('The updated app was opened in a new tab. This tab could not be closed automatically; you can close it now.')
+          setStartupVersionStatus('update-required')
+        }
+      } catch (error) {
+        if (!active) return
+        const message = describeError(error, 'The application version check could not be completed.')
+        console.error('[App version check] Startup check failed:', error)
+        setStartupVersionMessage(message)
+        setStartupVersionStatus('error')
       }
     }
 
-    void checkVersion()
-    const intervalId = window.setInterval(() => {
-      void checkVersion()
-    }, 5 * 60 * 1000)
+    void checkStartupVersion()
 
     return () => {
       active = false
-      window.clearInterval(intervalId)
     }
   }, [])
 
@@ -1146,6 +1198,26 @@ function App() {
     }
   }
 
+  if (startupVersionStatus === 'checking' || startupVersionStatus === 'opening') {
+    return (
+      <main className="page-loader" role="status" aria-live="polite">
+        <span className="page-loader-spinner" aria-hidden="true" />
+        <span>Please wait</span>
+      </main>
+    )
+  }
+
+  if (startupVersionStatus === 'update-required' || startupVersionStatus === 'error') {
+    return (
+      <main className="not-found-backdrop">
+        <section className="form-panel not-found-panel" role="alert">
+          <h1>{startupVersionStatus === 'update-required' ? 'Application Update Required' : 'Application Version Check Failed'}</h1>
+          <p>{startupVersionMessage}</p>
+        </section>
+      </main>
+    )
+  }
+
   if (isPageLoading) {
     return (
       <main className="page-loader" role="status" aria-live="polite">
@@ -1206,7 +1278,7 @@ function App() {
         <section className="form-panel request-details" aria-label="Request details">
           <div className="field-grid">
             <div className="field">
-              <span className="field-label">Form ID</span>
+              <span className="field-label">Form Id</span>
               <span className="field-value">{requestId}</span>
             </div>
           </div>
@@ -1397,6 +1469,8 @@ function App() {
                     <rect x="2" y="3.5" width="16" height="14" rx="2" stroke="currentColor" strokeWidth="1.5" />
                     <path d="M6 2.5v3M14 2.5v3M2.5 7h15M6 10h1M10 10h1M14 10h1M6 13h1M10 13h1M14 13h1" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
                   </svg>
+
+
                   <input
                     type="date"
                     lang="en-US"
