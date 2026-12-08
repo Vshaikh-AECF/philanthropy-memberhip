@@ -148,6 +148,7 @@ const buildRequestEmailBody = ({
   nextDestination,
   requestId,
   logs,
+  isApproved,
 }: {
   href: string
   organizationName: string
@@ -160,6 +161,7 @@ const buildRequestEmailBody = ({
   nextDestination?: string
   requestId: string
   logs: EmailWorkflowLog[]
+  isApproved?: boolean
 }) => `
   <p><a href="${escapeHtml(href)}">Click here to open the worklist item</a></p>
   <p style="margin:0 0 12px;color:#789900;font-weight:700;">Philanthropy Membership Org</p>
@@ -169,6 +171,7 @@ const buildRequestEmailBody = ({
     <li>Amount of membership fee (Please note if the amount is different than last year): $${escapeHtml(amount.toFixed(2))}</li>
     <li>Start and end date for membership: ${escapeHtml(startDate)} - ${escapeHtml(endDate)}</li>
     <li>In a few sentences, please explain the value of this membership and to the work of others in the Foundation. (Include this information in the Purpose field in GMS when completing the request): ${escapeHtml(description)}</li>
+    ${isApproved ? `<li>Funding Source Code: BS-${new Date().getFullYear()}-02671</li>` : ''}
   </ol>
   <br>
   <p style="margin:0 0 4px;color:#789900;font-weight:700;">Process Information</p>
@@ -182,6 +185,7 @@ const buildRequestEmailBody = ({
       ${logs.map((log) => `<tr><td style="padding:1px 4px;">${escapeHtml(formatEmailDateTime(log.ActivityDate))}, ${escapeHtml(log.ActivityName)}, ${escapeHtml(log.ActivityUser)}, ${escapeHtml(log.ActivityAction)}, Notes: ${escapeHtml(log.NoteText ?? '')}</td></tr>`).join('')}
     </tbody>
   </table>
+  ${isApproved ? `<p>Your request has been approved. Please use funding source BS-${new Date().getFullYear()}-02671 when processing the request and attach a copy of the approval email in GMS. Thank you.</p>` : ''}
 `
 
 const getRequestWorkflowLogs = async (requestId: number, tableCodeId: number) => {
@@ -939,6 +943,7 @@ function App() {
           nextDestination: approvalAction === 'Return' ? savedRequest.Requester : undefined,
           requestId: String(requestKey),
           logs: notificationLogs.filter((log) => log.TableCodeId === tableCodeId),
+          isApproved: approvalAction === 'Process',
         })
         const emailSubject = approvalAction === 'Decline' || approvalAction === 'Return'
           ? `Philanthropy Membership Org | ${approvalAction === 'Decline' ? 'Declined' : 'Returned'} by ${signedInFullName}`
@@ -1278,7 +1283,7 @@ function App() {
         <section className="form-panel request-details" aria-label="Request details">
           <div className="field-grid">
             <div className="field">
-              <span className="field-label">Form Id</span>
+              <span className="field-label">Form ID</span>
               <span className="field-value">{requestId}</span>
             </div>
           </div>
