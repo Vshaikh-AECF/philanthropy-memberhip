@@ -14,6 +14,8 @@ import type { MembershipOrganization } from './generated/models/MembershipOrgani
 import type { PhilanthropyMembershipOrgRequest } from './generated/models/PhilanthropyMembershipOrgRequestModel'
 import './App.css'
 
+const fundingsourcecode = 'BS-2027-02671'
+
 type FieldName =
   | 'organization'
   | 'newOrganization'
@@ -171,7 +173,7 @@ const buildRequestEmailBody = ({
     <li>Amount of membership fee (Please note if the amount is different than last year): $${escapeHtml(amount.toFixed(2))}</li>
     <li>Start and end date for membership: ${escapeHtml(startDate)} - ${escapeHtml(endDate)}</li>
     <li>In a few sentences, please explain the value of this membership and to the work of others in the Foundation. (Include this information in the Purpose field in GMS when completing the request): ${escapeHtml(description)}</li>
-    ${isApproved ? `<li>Funding Source Code: BS-${new Date().getFullYear()}-02671</li>` : ''}
+    ${isApproved ? `<li>Funding Source Code: ${fundingsourcecode}</li>` : ''}
   </ol>
   <br>
   <p style="margin:0 0 4px;color:#789900;font-weight:700;">Process Information</p>
@@ -185,7 +187,7 @@ const buildRequestEmailBody = ({
       ${logs.map((log) => `<tr><td style="padding:1px 4px;">${escapeHtml(formatEmailDateTime(log.ActivityDate))}, ${escapeHtml(log.ActivityName)}, ${escapeHtml(log.ActivityUser)}, ${escapeHtml(log.ActivityAction)}, Notes: ${escapeHtml(log.NoteText ?? '')}</td></tr>`).join('')}
     </tbody>
   </table>
-  ${isApproved ? `<p>Your request has been approved. Please use funding source BS-${new Date().getFullYear()}-02671 when processing the request and attach a copy of the approval email in GMS. Thank you.</p>` : ''}
+  ${isApproved ? `<p>Your request has been approved. Please use funding source ${fundingsourcecode} when processing the request and attach a copy of the approval email in GMS. Thank you.</p>` : ''}
 `
 
 const getRequestWorkflowLogs = async (requestId: number, tableCodeId: number) => {
