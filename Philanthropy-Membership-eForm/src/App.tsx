@@ -165,6 +165,8 @@ const buildRequestEmailBody = ({
   logs: EmailWorkflowLog[]
   isApproved?: boolean
 }) => `
+  ${isApproved ? `<p style="margin:0 0 4px;font-size:18px;font-weight:700;color:#006B77;">Your request has been approved. Please use funding source ${fundingsourcecode} when processing the request and attach a copy of the approval email in GMS.</p>
+  <p style="margin:0 0 12px;font-size:18px;font-weight:700;color:#006B77;">Thank you.</p>` : ''}
   <p><a href="${escapeHtml(href)}">Click here to open the worklist item</a></p>
   <p style="margin:0 0 12px;color:#789900;font-weight:700;">Philanthropy Membership Org</p>
   <ol style="margin:0;padding-left:24px;">
@@ -187,7 +189,6 @@ const buildRequestEmailBody = ({
       ${logs.map((log) => `<tr><td style="padding:1px 4px;">${escapeHtml(formatEmailDateTime(log.ActivityDate))}, ${escapeHtml(log.ActivityName)}, ${escapeHtml(log.ActivityUser)}, ${escapeHtml(log.ActivityAction)}, Notes: ${escapeHtml(log.NoteText ?? '')}</td></tr>`).join('')}
     </tbody>
   </table>
-  ${isApproved ? `<p>Your request has been approved. Please use funding source ${fundingsourcecode} when processing the request and attach a copy of the approval email in GMS. Thank you.</p>` : ''}
 `
 
 const getRequestWorkflowLogs = async (requestId: number, tableCodeId: number) => {
